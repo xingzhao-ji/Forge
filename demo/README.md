@@ -53,7 +53,7 @@ incur hosting/build costs and requires the account owner's authorization.
 
 ## Verification
 
-`python -m unittest discover -s tests -v` runs the original 28 tests plus four
+`python -m unittest discover -s tests -v` runs the full suite, including four
 wrapper tests against real SQLite files, real scheduler/worker threads, retries,
 idempotency, rejection of arbitrary input, response headers, and rate limits.
 The container image and remote cloud deployment must be verified separately.

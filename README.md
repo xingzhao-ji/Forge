@@ -11,21 +11,35 @@ This is a standalone source extraction of Jared Ji's existing Forge project.
 The private application's files and history are excluded. The bundled tasks are
 deterministic local text operations; no API keys or external services are needed.
 
-## Recorded demo
+## Recorded demos
+
+[Watch the 25.6-second crash-recovery recording](docs/demos/Forge-crash-recovery.mp4).
+One process runs a 13-task workflow and is killed with `kill -9` while four tasks
+are running. A second process opens the same SQLite file without resubmitting
+anything, waits for the four stranded leases to expire, re-runs those tasks and
+finishes the workflow. The four tasks that finished before the kill do not run
+again. The recording shortens the task lease to 5 seconds (the default is 30) so
+recovery fits on screen. Rerun it with `python3 demo/crash_recovery.py`; the
+[capture notes](docs/demos/README.md#crash-recovery-after-kill--9) cover the
+settings and the terminal cast of the same run.
+
+[![Worker A killed with four tasks stranded as running while worker B waits for their leases](docs/demos/Forge-crash-recovery.png)](docs/demos/Forge-crash-recovery.mp4)
 
 [Watch the 94.6-second runtime walkthrough](docs/demos/Forge-real-runtime-walkthrough.mp4)
-or browse the [screenshots and capture notes](docs/demos/README.md). The silent
-recording shows the real local pipeline, 28 passing tests and source code using
-synthetic data. Its terminal presentation was added for recording and is not a
-shipped Forge web interface. The [15-minute presentation runbook](docs/demos/Forge-15-minute-demo-runbook.txt)
+or browse the [screenshots and capture notes](docs/demos/README.md#runtime-walkthrough).
+The silent recording shows the real local pipeline, the 28 tests that passed at
+the time and source code using synthetic data. Its terminal presentation was
+added for recording and is not a shipped Forge web interface. The
+[15-minute presentation runbook](docs/demos/Forge-15-minute-demo-runbook.txt)
 is a timed speaking plan, not a 15-minute video.
 
 [![Forge completing the local two-task pipeline](docs/demos/Forge-01-real-pipeline.png)](docs/demos/Forge-real-runtime-walkthrough.mp4)
 
 ## Quick start
 
-Use Python 3.10 or newer with SQLite support. Verification used Python 3.14.7.
-The runtime has no third-party dependencies. From a clean checkout:
+Use Python 3.10 or newer with SQLite support. The latest verification used
+Python 3.13.18 and 3.12.3. The runtime has no third-party dependencies. From a
+clean checkout:
 
 ```sh
 git clone https://github.com/xingzhao-ji/Forge.git
@@ -57,8 +71,8 @@ requires no package downloads.
 The [browser interface and server](demo/README.md) run the actual Python/SQLite
 engine. Try the dependent text workflow, inspect outputs and events, replay an
 idempotent submission, or observe a labeled transient failure recover through
-Forge's real retry mechanism. The demo adds four integration checks (32 tests
-total passed on Python 3.12) and was exercised in Chromium.
+Forge's real retry mechanism. The demo adds four integration checks to the suite
+and was exercised in Chromium.
 
 Run instructions and bounded public-host configuration are in the demo guide.
 **Public hosting is pending; no live URL is claimed yet.**
@@ -99,19 +113,37 @@ persisted state. Custom executors are trusted Python code.
 
 ## Verification and limits
 
-On October 12, 2026, **28 tests passed** on Python 3.14.7. The suite contains
-22 retained store/registry/routing tests and six standalone integration checks.
-The integration checks use real temporary SQLite databases and workers to verify
-dependent outputs, idempotent API submission, SSE cursor replay, persistence after
-reopening, transient retry, cancellation/resume, and the four-worker bound.
+On December 15, 2026, **33 tests passed** on Linux with Python 3.13.18 (three
+runs in a row) and with Python 3.12.3. The suite contains 22 retained
+store/registry/routing tests, six standalone integration checks, four demo
+wrapper checks and one crash-recovery test. The integration checks use real
+temporary SQLite databases and workers to verify dependent outputs, idempotent API
+submission, SSE cursor replay, persistence after reopening, transient retry,
+cancellation/resume, and the four-worker bound. The crash-recovery test
+([tests/test_crash_recovery.py](tests/test_crash_recovery.py)) runs a 13-task
+workflow in a separate Python process, kills it with SIGKILL mid-run, and starts a
+new process on the same data directory without resubmitting. It asserts that the
+workflow completes, that tasks finished before the kill ran exactly once, and that
+tasks caught running were recorded as abandoned (`lease_expired`) and re-run.
 Network connections are blocked in the integration tests. Provider names and
 scores in routing fixtures are synthetic test metadata, not provider benchmarks.
+
+Throughput, measured on December 15, 2026 in a 4-CPU Linux container: with default
+settings, Forge ran 200 independent no-op tasks at a median of **7.9 tasks/s** end
+to end. The scheduler sets that ceiling, not SQLite: it runs at most four tasks
+at once and claims new work only every 0.5 seconds. The same store calls with the
+poll sleep removed ran at a median of 199.9 tasks/s. Method, raw runs and the
+code-level explanation are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
 This is a single-process local runtime, not a distributed queue. Four workers are
 a per-process bound. Cancellation does not forcibly interrupt running Python
 code. The scheduler polls every 0.5 seconds; its default task lease is 30 seconds.
 The bundled dispatcher does not renew long-running task leases, so arbitrary
 long-running jobs and exactly-once external side effects are not guaranteed.
+After a crash, tasks that were running stay claimed until their lease expires,
+and until then they count toward the running-task caps. Forge then retries them
+while attempts remain, so recovery is at-least-once: a side effect made just
+before the crash can happen twice.
 The stop path waits for workers; custom executors must finish or bound their work.
 Add authentication and request/resource limits before exposing the API adapters
 through any network server.
